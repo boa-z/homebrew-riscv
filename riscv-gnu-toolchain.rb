@@ -28,12 +28,17 @@ class RiscvGnuToolchain < Formula
   url "https://github.com/riscv/riscv-gnu-toolchain.git", :using => NoRecursiveGitDownloadStrategy
   version "main"
 
-  bottle do
-    root_url "http://riscv.org.s3.amazonaws.com/bottles"
-    rebuild 18
-    sha256 sequoia: "c4008d74ac35e296929e0718a63d95ab884db2ee769983fe60b607d72ac94240"
-    sha256 arm64_sequoia: "1de79406735be04e644eda497aae7d84529770ac99ae5a7b5f44b96f6d79a633"
-  end
+  # Standard multilibs plus rv32imafdc/ilp32d (RV32 double-precision ABI).
+  MULTILIB_GENERATOR = [
+    "rv32i-ilp32--c",
+    "rv32im-ilp32--c",
+    "rv32iac-ilp32--",
+    "rv32imac-ilp32--",
+    "rv32imafc-ilp32f-rv32imafdc-",
+    "rv64imac-lp64--",
+    "rv64imafdc-lp64d--",
+    "rv32imafdc-ilp32d--",
+  ].freeze
 
   # enabling multilib by default, must choose to build without
   option "with-NOmultilib", "Build WITHOUT multilib support"
@@ -63,7 +68,10 @@ class RiscvGnuToolchain < Formula
       "--with-cmodel=medany",
       "--disable-gdb"
     ]
-    args << "--enable-multilib" unless build.with?("NOmultilib")
+    unless build.with?("NOmultilib")
+      args << "--enable-multilib"
+      args << "--with-multilib-generator=#{MULTILIB_GENERATOR.join(";")}"
+    end
 
     system "./configure", *args
     system "gmake"
@@ -88,6 +96,49 @@ class RiscvGnuToolchain < Formula
   end
 
   test do
-    system "false"
+    (testpath/"hello.c").write <<~C
+      #include <stdio.h>
+
+      int main(void)
+      {
+        double value = 1.5;
+        printf("%.1f\\n", value + 2.5);
+        return 0;
+      }
+    C
+
+    gcc = bin/"riscv64-unknown-elf-gcc"
+    readelf = bin/"riscv64-unknown-elf-readelf"
+
+    multilibs = [
+      ["rv32i", "ilp32", "rv32i/ilp32"],
+      ["rv32im", "ilp32", "rv32im/ilp32"],
+      ["rv32iac", "ilp32", "rv32iac/ilp32"],
+      ["rv32imac", "ilp32", "rv32imac/ilp32"],
+      ["rv32imafc", "ilp32f", "rv32imafc/ilp32f"],
+      ["rv32imafdc", "ilp32d", "rv32imafdc/ilp32d"],
+      ["rv64imac", "lp64", "rv64imac/lp64"],
+      ["rv64imafdc", "lp64d", "rv64imafdc/lp64d"],
+    ]
+
+    if build.with?("NOmultilib")
+      system gcc, testpath/"hello.c", "-o", testpath/"hello"
+    else
+      assert_match "rv32imafdc/ilp32d", shell_output("#{gcc} -print-multi-lib")
+
+      multilibs.each do |arch, abi, dir|
+        assert_equal dir, shell_output("#{gcc} -march=#{arch} -mabi=#{abi} -print-multi-directory").strip
+        output = testpath/"hello-#{arch}-#{abi}"
+        system gcc, "-march=#{arch}", "-mabi=#{abi}", testpath/"hello.c", "-o", output
+        headers = shell_output("#{readelf} -h #{output}")
+        assert_match(/ELF(32|64)/, headers)
+        assert_match "double-float ABI", headers if arch == "rv32imafdc"
+      end
+
+      # Standard GCC arch aliases must keep resolving to a compatible multilib.
+      system gcc, "-march=rv32gc", "-mabi=ilp32f", testpath/"hello.c", "-o", testpath/"hello-rv32gc"
+      system gcc, "-march=rv32gc", "-mabi=ilp32d", testpath/"hello.c", "-o", testpath/"hello-rv32gc-d"
+      system gcc, "-march=rv64gc", "-mabi=lp64d", testpath/"hello.c", "-o", testpath/"hello-rv64gc"
+    end
   end
 end

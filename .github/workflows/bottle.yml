@@ -1,0 +1,77 @@
+name: macOS ARM64 Bottle
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/bottle.yml"
+      - "riscv-gnu-toolchain.rb"
+
+concurrency:
+  group: bottle-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  bottle:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
+    runs-on: macos-15
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build and test bottle
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+          HOMEBREW_NO_ENV_HINTS: 1
+        run: |
+          brew tap --force boa-z/riscv "$GITHUB_WORKSPACE"
+          brew trust boa-z/riscv
+          brew install --build-bottle boa-z/riscv/riscv-gnu-toolchain
+          brew test boa-z/riscv/riscv-gnu-toolchain
+          mkdir -p bottles
+          (
+            cd bottles
+            brew bottle --json --no-rebuild \
+              --root-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/bottles" \
+              boa-z/riscv/riscv-gnu-toolchain
+          )
+
+      - name: Publish bottle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view bottles --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create bottles --repo "$GITHUB_REPOSITORY" \
+              --title "Prebuilt bottles" \
+              --notes "Homebrew bottles built automatically by GitHub Actions."
+          fi
+          gh release upload bottles bottles/*.bottle.tar.gz bottles/*.bottle.json \
+            --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Update formula bottle checksum
+        id: formula
+        run: |
+          brew bottle --merge --write --no-commit bottles/*.bottle.json
+          cp "$(brew --repository)/Library/Taps/boa-z/homebrew-riscv/riscv-gnu-toolchain.rb" riscv-gnu-toolchain.rb
+          if git diff --quiet -- riscv-gnu-toolchain.rb; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Commit formula update
+        if: steps.formula.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add riscv-gnu-toolchain.rb
+          git commit -m "Update macOS ARM64 bottle [skip ci]"
+          git push
