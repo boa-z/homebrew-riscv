@@ -33,7 +33,9 @@ jobs:
           HOMEBREW_NO_ENV_HINTS: 1
         run: |
           brew tap --force boa-z/riscv "$GITHUB_WORKSPACE"
-          brew trust boa-z/riscv
+          if brew help trust >/dev/null 2>&1; then
+            brew trust boa-z/riscv
+          fi
           brew install --build-bottle boa-z/riscv/riscv-gnu-toolchain
           brew test boa-z/riscv/riscv-gnu-toolchain
           mkdir -p bottles
@@ -53,8 +55,22 @@ jobs:
               --title "Prebuilt bottles" \
               --notes "Homebrew bottles built automatically by GitHub Actions."
           fi
-          gh release upload bottles bottles/*.bottle.tar.gz bottles/*.bottle.json \
-            --clobber --repo "$GITHUB_REPOSITORY"
+          mkdir -p upload
+          python3 - <<'PY'
+          import glob, json, os, shutil
+
+          os.makedirs("upload", exist_ok=True)
+          for path in glob.glob("bottles/*.bottle.json"):
+              with open(path) as file:
+                  data = json.load(file)
+              for entry in data.values():
+                  for tag in entry["bottle"]["tags"].values():
+                      shutil.copy2(
+                          os.path.join("bottles", tag["local_filename"]),
+                          os.path.join("upload", tag["filename"]),
+                      )
+          PY
+          gh release upload bottles upload/* --clobber --repo "$GITHUB_REPOSITORY"
 
       - name: Update formula bottle checksum
         id: formula

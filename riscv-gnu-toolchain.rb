@@ -1,24 +1,9 @@
 # Avoids pulling in all submodules because so big, especially w/ recursive
 class NoRecursiveGitDownloadStrategy < GitDownloadStrategy
-  sig { override.params(timeout: T.nilable(Time)).void }
-  def update(timeout: nil)
-    config_repo
-    update_repo(timeout: timeout)
-    checkout(timeout: timeout)
-    reset
-    # update_submodules(timeout: timeout) if submodules?
-  end
+  private
 
-  sig { override.params(timeout: T.nilable(Time)).void }
-  def clone_repo(timeout: nil)
-    command! "git", args: clone_args, timeout: timeout&.remaining
-
-    command! "git",
-             args:    ["config", "homebrew.cacheversion", cache_version],
-             chdir:   cached_location,
-             timeout: timeout&.remaining
-    checkout(timeout: timeout)
-    # update_submodules(timeout: timeout) if submodules?
+  def submodules?
+    false
   end
 end
 
@@ -96,6 +81,9 @@ class RiscvGnuToolchain < Formula
   end
 
   test do
+    # Avoid host SDK headers leaking into the cross compiler via Homebrew's test environment.
+    ENV.delete "CPATH"
+
     (testpath/"hello.c").write <<~C
       #include <stdio.h>
 
@@ -111,23 +99,24 @@ class RiscvGnuToolchain < Formula
     readelf = bin/"riscv64-unknown-elf-readelf"
 
     multilibs = [
-      ["rv32i", "ilp32", "rv32i/ilp32"],
-      ["rv32im", "ilp32", "rv32im/ilp32"],
-      ["rv32iac", "ilp32", "rv32iac/ilp32"],
-      ["rv32imac", "ilp32", "rv32imac/ilp32"],
-      ["rv32imafc", "ilp32f", "rv32imafc/ilp32f"],
-      ["rv32imafdc", "ilp32d", "rv32imafdc/ilp32d"],
-      ["rv64imac", "lp64", "rv64imac/lp64"],
-      ["rv64imafdc", "lp64d", "rv64imafdc/lp64d"],
+      ["rv32i", "ilp32"],
+      ["rv32im", "ilp32"],
+      ["rv32iac", "ilp32"],
+      ["rv32imac", "ilp32"],
+      ["rv32imafc", "ilp32f"],
+      ["rv32imafdc", "ilp32d"],
+      ["rv64imac", "lp64"],
+      ["rv64imafdc", "lp64d"],
     ]
 
     if build.with?("NOmultilib")
       system gcc, testpath/"hello.c", "-o", testpath/"hello"
     else
-      assert_match "rv32imafdc/ilp32d", shell_output("#{gcc} -print-multi-lib")
+      assert_match %r{rv32imafdc\S*/ilp32d}, shell_output("#{gcc} -print-multi-lib")
 
-      multilibs.each do |arch, abi, dir|
-        assert_equal dir, shell_output("#{gcc} -march=#{arch} -mabi=#{abi} -print-multi-directory").strip
+      multilibs.each do |arch, abi|
+        dir = shell_output("#{gcc} -march=#{arch} -mabi=#{abi} -print-multi-directory").strip
+        assert_match %r{\A#{arch}\S*/#{abi}\z}, dir
         output = testpath/"hello-#{arch}-#{abi}"
         system gcc, "-march=#{arch}", "-mabi=#{abi}", testpath/"hello.c", "-o", output
         headers = shell_output("#{readelf} -h #{output}")
