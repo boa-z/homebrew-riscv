@@ -13,6 +13,11 @@ class RiscvGnuToolchain < Formula
   url "https://github.com/riscv/riscv-gnu-toolchain.git", :using => NoRecursiveGitDownloadStrategy
   version "main"
 
+  bottle do
+    root_url "https://github.com/boa-z/homebrew-riscv/releases/download/bottles"
+    sha256 arm64_golden_gate: "c562e4b4e0650d7bc39ba6f72ccfe84a8d6a02542e805c10ba1f71f3da09a6a5"
+  end
+
   # Standard multilibs plus rv32imafdc/ilp32d (RV32 double-precision ABI).
   MULTILIB_GENERATOR = [
     "rv32i-ilp32--c",
