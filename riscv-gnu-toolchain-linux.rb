@@ -45,11 +45,12 @@ class RiscvGnuToolchainLinux < Formula
     # Host SDK headers must not leak into the target build.
     ENV.delete "CPATH"
 
-    # macOS ships GNU Make 3.81 as `gnumake`, while Homebrew's newer GNU Make
-    # is named `gmake`. glibc rejects the system version, so expose the
-    # Homebrew binary under the name it probes for during configure.
+    # macOS ships GNU Make 3.81 as `make` and `gnumake`, while Homebrew's newer
+    # GNU Make is named `gmake`. glibc rejects the system version, so expose
+    # the Homebrew binary under both names it probes for during configure.
     build_tools = buildpath/"homebrew-build-tools"
     mkdir_p build_tools
+    ln_s which("gmake"), build_tools/"make"
     ln_s which("gmake"), build_tools/"gnumake"
     ENV.prepend_path "PATH", build_tools
     ENV["MAKE"] = "gnumake"
