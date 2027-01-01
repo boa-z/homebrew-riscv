@@ -1,7 +1,7 @@
 RISC-V Toolchain [![Build Status](https://github.com/riscv/homebrew-riscv/actions/workflows/macos-ci.yml/badge.svg)](https://github.com/riscv/homebrew-riscv/actions/workflows/macos-ci.yml)
 ================
 
-This provides packages to install the [RISC-V](http://riscv.org) toolchain on macOS using [Homebrew](http://brew.sh).
+This provides packages to install the [RISC-V](http://riscv.org) toolchains on macOS using [Homebrew](http://brew.sh).
 
 
 Installation
@@ -19,6 +19,15 @@ Get this tap:
 Build the toolchain:
 
     $ brew install riscv-tools
+
+The tap also provides a Linux/glibc cross compiler for firmware and Linux
+applications:
+
+    $ brew install riscv-gnu-toolchain-linux
+
+The two packages can be installed together. Their command prefixes are
+different, with `riscv64-unknown-elf-` for the bare-metal compiler and
+`riscv64-unknown-linux-gnu-` for the Linux compiler.
 
 If you have macOS Sequoia (15), `riscv-tools` will be installed from precompiled binaries. If you do not have Sequoia, `riscv-tools` will be built from source. Note building from source will require approximately 6.5 GB for all of the source and intermediate build files. It builds with the default compiler (clang), but you can specify another compiler on the command line. For example:
 
@@ -51,6 +60,32 @@ Supporting 32 bit Targets
 By default the toolchain will enable multilib with support for 32 bit targets. To disable multilib to speed up build times and save space:
 
     $ brew install riscv-gnu-toolchain --with-NOmultilib
+
+Building the Linux/glibc toolchain from source on macOS
+------------------------------------------------------
+
+glibc needs a case-sensitive build filesystem. This requirement applies to
+source builds on Apple Silicon and is already handled by the repository's
+macOS CI and bottle workflows. A local build can use a case-sensitive APFS
+volume and point Homebrew at it:
+
+    $ HOMEBREW_TEMP=/Volumes/RiscvBuild/tmp brew install --build-from-source riscv-gnu-toolchain-linux
+
+The Linux Formula's test compiles and links a PIE executable with `-fPIE -pie`.
+It builds the default RV64 glibc target. Add `--with-multilib` when 32-bit
+glibc runtimes are also needed.
+
+Building ArtInChip D213ECV U-Boot
+--------------------------------
+
+After installing the Linux toolchain, the repository includes a verification
+script for the U-Boot tree at `$HOME/Documents/dev/u-boot`:
+
+    $ ./scripts/verify-d213ecv-uboot.sh
+
+The script accepts a different U-Boot source directory and output directory as
+its first two arguments. It builds `d213ecv_defconfig` with the
+`riscv64-unknown-linux-gnu-` prefix and leaves the source tree unchanged.
 
 
 Troubleshooting

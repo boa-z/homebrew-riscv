@@ -7,7 +7,7 @@ on:
 jobs:
   build:
 
-    runs-on: macos-latest
+    runs-on: macos-15
 
     steps:
     - name: initial checkout
@@ -17,15 +17,52 @@ jobs:
       uses: actions/cache@v4
       with:
         path: /Users/runner/Library/Caches/Homebrew
-        key: ${{ runner.os }}-sbt-${{ hashFiles('*.rb') }}
+        key: ${{ runner.os }}-riscv-${{ hashFiles('*.rb') }}
 
-    - name: brew update
-      run: brew update
-    - name: tap riscv
-      run: brew tap riscv-software-src/riscv
-    - name: trust riscv
-      run: brew trust riscv-software-src/riscv
-    - name: install tools
-      run: brew install riscv-tools
-    - name: test
-      run: brew test riscv-tools
+    - name: Prepare case-sensitive build volume
+      id: build-volume
+      run: |
+        image="$RUNNER_TEMP/riscv-toolchain.sparseimage"
+        mount_point="$RUNNER_TEMP/riscv-case-sensitive"
+        mkdir -p "$mount_point"
+        hdiutil create -quiet -size 30g -type SPARSE \
+          -fs "Case-sensitive APFS" -volname RiscvToolchain "$image"
+        hdiutil attach -quiet -nobrowse -mountpoint "$mount_point" "$image"
+        mkdir -p "$mount_point/tmp" "$mount_point/cache"
+        echo "mount_point=$mount_point" >> "$GITHUB_OUTPUT"
+        echo "HOMEBREW_TEMP=$mount_point/tmp" >> "$GITHUB_ENV"
+        echo "HOMEBREW_CACHE=$mount_point/cache" >> "$GITHUB_ENV"
+        echo "TMPDIR=$mount_point/tmp" >> "$GITHUB_ENV"
+
+    - name: Tap this repository
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: 1
+      run: |
+        brew tap --force boa-z/riscv "$GITHUB_WORKSPACE"
+        if brew help trust >/dev/null 2>&1; then
+          brew trust boa-z/riscv
+        fi
+
+    - name: Build both toolchains from source
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: 1
+        HOMEBREW_NO_INSTALL_CLEANUP: 1
+        HOMEBREW_NO_ENV_HINTS: 1
+      run: |
+        brew install --build-from-source boa-z/riscv/riscv-gnu-toolchain-linux
+        brew install boa-z/riscv/riscv-gnu-toolchain
+
+    - name: Test both toolchains and their prefixes
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: 1
+      run: |
+        brew test boa-z/riscv/riscv-gnu-toolchain-linux
+        brew test boa-z/riscv/riscv-gnu-toolchain
+        baremetal="$(brew --prefix riscv-gnu-toolchain)/bin/riscv64-unknown-elf-gcc"
+        linux="$(brew --prefix riscv-gnu-toolchain-linux)/bin/riscv64-unknown-linux-gnu-gcc"
+        test "$("$baremetal" -dumpmachine)" = riscv64-unknown-elf
+        test "$("$linux" -dumpmachine)" = riscv64-unknown-linux-gnu
+
+    - name: Detach build volume
+      if: always()
+      run: hdiutil detach "${{ steps.build-volume.outputs.mount_point }}" -force || true

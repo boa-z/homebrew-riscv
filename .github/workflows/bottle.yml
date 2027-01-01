@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/bottle.yml"
       - "riscv-gnu-toolchain.rb"
+      - "riscv-gnu-toolchain-linux.rb"
 
 concurrency:
   group: bottle-${{ github.ref }}
@@ -26,6 +27,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare case-sensitive build volume
+        id: build-volume
+        run: |
+          image="$RUNNER_TEMP/riscv-toolchain.sparseimage"
+          mount_point="$RUNNER_TEMP/riscv-case-sensitive"
+          mkdir -p "$mount_point"
+          hdiutil create -quiet -size 30g -type SPARSE \
+            -fs "Case-sensitive APFS" -volname RiscvToolchain "$image"
+          hdiutil attach -quiet -nobrowse -mountpoint "$mount_point" "$image"
+          mkdir -p "$mount_point/tmp" "$mount_point/cache"
+          echo "mount_point=$mount_point" >> "$GITHUB_OUTPUT"
+          echo "HOMEBREW_TEMP=$mount_point/tmp" >> "$GITHUB_ENV"
+          echo "HOMEBREW_CACHE=$mount_point/cache" >> "$GITHUB_ENV"
+          echo "TMPDIR=$mount_point/tmp" >> "$GITHUB_ENV"
+
       - name: Build and test bottle
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
@@ -37,13 +53,16 @@ jobs:
             brew trust boa-z/riscv
           fi
           brew install --build-bottle boa-z/riscv/riscv-gnu-toolchain
+          brew install --build-bottle boa-z/riscv/riscv-gnu-toolchain-linux
           brew test boa-z/riscv/riscv-gnu-toolchain
+          brew test boa-z/riscv/riscv-gnu-toolchain-linux
           mkdir -p bottles
           (
             cd bottles
             brew bottle --json --no-rebuild \
               --root-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/bottles" \
-              boa-z/riscv/riscv-gnu-toolchain
+              boa-z/riscv/riscv-gnu-toolchain \
+              boa-z/riscv/riscv-gnu-toolchain-linux
           )
 
       - name: Publish bottle
@@ -76,8 +95,10 @@ jobs:
         id: formula
         run: |
           brew bottle --merge --write --no-commit bottles/*.bottle.json
-          cp "$(brew --repository)/Library/Taps/boa-z/homebrew-riscv/riscv-gnu-toolchain.rb" riscv-gnu-toolchain.rb
-          if git diff --quiet -- riscv-gnu-toolchain.rb; then
+          tap_dir="$(brew --repository)/Library/Taps/boa-z/homebrew-riscv"
+          cp "$tap_dir/riscv-gnu-toolchain.rb" riscv-gnu-toolchain.rb
+          cp "$tap_dir/riscv-gnu-toolchain-linux.rb" riscv-gnu-toolchain-linux.rb
+          if git diff --quiet -- riscv-gnu-toolchain.rb riscv-gnu-toolchain-linux.rb; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -88,6 +109,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add riscv-gnu-toolchain.rb
-          git commit -m "Update macOS ARM64 bottle [skip ci]"
+          git add riscv-gnu-toolchain.rb riscv-gnu-toolchain-linux.rb
+          git commit -m "Update macOS ARM64 bottles [skip ci]"
           git push
+
+      - name: Detach build volume
+        if: always()
+        run: hdiutil detach "${{ steps.build-volume.outputs.mount_point }}" -force || true
