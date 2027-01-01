@@ -36,10 +36,9 @@ jobs:
           hdiutil create -quiet -size 30g -type SPARSE \
             -fs "Case-sensitive APFS" -volname RiscvToolchain "$image"
           hdiutil attach -quiet -nobrowse -mountpoint "$mount_point" "$image"
-          mkdir -p "$mount_point/tmp" "$mount_point/cache"
+          mkdir -p "$mount_point/tmp"
           echo "mount_point=$mount_point" >> "$GITHUB_OUTPUT"
           echo "HOMEBREW_TEMP=$mount_point/tmp" >> "$GITHUB_ENV"
-          echo "HOMEBREW_CACHE=$mount_point/cache" >> "$GITHUB_ENV"
           echo "TMPDIR=$mount_point/tmp" >> "$GITHUB_ENV"
 
       - name: Build and test bottle
